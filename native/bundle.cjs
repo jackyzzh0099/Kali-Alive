@@ -27,22 +27,4 @@ fs.copyFileSync('../src/Kali-ASCII-Aligned-3840x2400.png','bin/Scene/art.png');
 // Compile only the sampling code. The desktop version has no server or loopback listener.
 let code=read('../src/MonitorPreview.cs').split(' static void Send(')[0];
 if(!code.includes('static string Sample()'))throw Error('Missing counters');
-fs.writeFileSync('bin/Counters.g.cs',code+`
- static bool attempted;
- static IntPtr module;
- public static string Get(){
-  Power power;
-  bool ac=GetSystemPowerStatus(out power)&&power.AC==1;
-  if(ac&&!attempted){attempted=true;InitGPU();}
-  if(!ac&&attempted)Release();
-  return Sample();
- }
- [DllImport("kernel32.dll")] static extern bool FreeLibrary(IntPtr h);
- public static void Release(){
-  device=IntPtr.Zero;attempted=false;
-  if(nv){nv=false;try{nvmlShutdown();}catch{}}
-  if(module!=IntPtr.Zero){FreeLibrary(module);module=IntPtr.Zero;}
- }
-}`.trimEnd());
-const f='bin/Counters.g.cs';
-fs.writeFileSync(f,read(f).replace('if(LoadLibraryW(Path.Combine(Environment.SystemDirectory,"nvml.dll"))','if((module=LoadLibraryW(Path.Combine(Environment.SystemDirectory,"nvml.dll")))'));
+fs.writeFileSync('bin/Counters.g.cs',code+'}');

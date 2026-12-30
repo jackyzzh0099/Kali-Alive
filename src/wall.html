@@ -389,7 +389,7 @@ async function poll(){
  if(active())liveTimer=setTimeout(poll,dim?9000:$('stats').value==='real'?(eco?3600:1900):12000)
 }
 function status(){
- const top=canvas(1010,28,1710,53),watch=canvas(3280,28,554,53);
+ const top=canvas(910,28,1910,53),watch=canvas(3280,28,554,53);
  const bottom=canvas(323,2290,1420,70),right=canvas(2061,2290,1763,70);
  bars.push(top,watch,bottom,right);
  watch.canvas.id='wallClock';
@@ -406,6 +406,9 @@ function status(){
   return (x/1024**i).toFixed(i===1?0:1)+' '+['','KiB','MiB','GiB','TiB'][i]+(rate?'/s':'')
  }
  const bar=n=>'['+(n==null?'--------':'#'.repeat(clamp(Math.round(n*.08),0,8)).padEnd(8,'-'))+']';
+ // Reserve complete character cells including the decimal point and units.
+ const watt=v=>(Number.isFinite(v)&&v>=0&&v<999.95?v.toFixed(1):'--.-').padStart(5)+'W';
+ const heat=v=>(Number.isFinite(v)?String(Math.round(v)):'--').padStart(3)+'°C';
  const duration=s=>Math.floor(s/3600)+'h '+String(Math.floor(s/60)%60).padStart(2,'0')+'m';
  function dashed(c,x1,x2){
   const width=x2-x1,step=20,len=14,count=Math.floor((width+step-len)/step);
@@ -453,27 +456,37 @@ function status(){
    txt(watch,'['+time+']',526,38,35,cyan,'right')
   }
   const data=demo?{cpu:Math.round(50+40*sin(t/3940)),gpu:Math.round(44+39*sin(t/2410)),ram:53+Math.floor(sin(t/2900)*3),vram:32,temp:Math.round(53+12*sin(t/3900)),watts:Math.round(54+35*sin(t/2410)),down:10320000*(1+sin(t/2300)),up:221541,bat:78,uptime:t/1000+6114,ac:true}:liveData;
-  if(demo){data.rx=10320*(t+2300*(1-Math.cos(t/2300)));data.tx=221.541*t}
-  const bat=data?.bat??(battery?.level!=null?battery.level*100:null),ac=data?.ac??battery?.charging;
-  const power=ac===true?'AC +':ac===false?'BAT':'PWR';
+  if(demo){
+   data.cpuTemp=Math.round(65+13*sin(t/3940));
+   data.cpuWatts=18.7+12*sin(t/3940);
+   data.sysWatts=10+(data.cpuWatts+1.1)*1.06+data.watts;
+   data.rx=10320*(t+2300*(1-Math.cos(t/2300)));data.tx=221.541*t}
+  const bat=data?data.bat:(battery?.level!=null?battery.level*100:null),ac=data?data.ac:battery?.charging;
+  const power=ac===true?'AC +':ac===false?'BAT ':'PWR ';
   const charging=t-charge<2100;
   const res=Math.round(W*scale*devicePixelRatio)+' × '+Math.round(H*scale*devicePixelRatio);
   const profile=dim?'IDLE':eco?'ECO':'CAP';
   const up=(data?'UP ':'PAGE ')+duration(data?.uptime??performance.now()/1000);
-  const key=[mode,net,profile,limit,res,power,pct(bat),up,charging,data?.cpu,data?.gpu,data?.ram,data?.vram,data?.temp,data?.watts,data?.down,data?.up,data?.rx,data?.tx].join('/');
+  const key=[mode,net,profile,limit,res,power,data?.mainsOnly,data?.unified,data?.gt,pct(bat),up,charging,data?.cpu,data?.gpu,data?.gpuIndex,data?.sharedMiB,data?.ram,data?.vram,data?.temp,data?.watts,data?.cpuTemp,data?.cpuWatts,data?.sysWatts,data?.down,data?.up,data?.rx,data?.tx].join('/');
   const next=()=>charging?60:Math.max(20,1002-Date.now()%1000);
   if(!charging&&key===lastKey)return next();
   lastKey=key;
-  const source=demo?'DEMO · 负载和电池为模拟值':data?'本机实测 · 温度和功耗来自 NVIDIA 显卡，网速为活动网卡合计':'浏览器可显示电源、联网状态、分辨率和页面运行时间。通过 MonitorPreview.exe 查看本机负载。';
+  const source=demo?'DEMO · 负载和电池为模拟值':data?'读数取决于硬件和驱动。SYS 在接电时估算，电池供电时读取放电功率。':'浏览器可显示电源、联网状态、分辨率和页面运行时间。Windows 版支持本机负载。';
   if($('source').textContent!==source)$('source').textContent=source;
   fill(top);fill(bottom);fill(right);
   const cpu=data?.cpu,gpu=data?.gpu;
+  // Memory type follows the adapter, independently of its number.
+  const unified=data?.unified;
+  const gpuName=data?.gpuIndex==null?'GPU':'GPU '+data.gpuIndex;
+  const shared=Number.isFinite(data?.sharedMiB)?String(data.sharedMiB).padStart(5):'   --';
+  const gt=Number.isFinite(data?.watts)&&data.watts<9.995?data.watts.toFixed(2).padStart(5)+'W':watt(data?.watts);
   const metrics=data?[
    ['||  ',blue],['CPU '+bar(cpu)+' '+pct(cpu).padStart(4),cpu>80?gold:cyan],
-   ['  RAM '+pct(data.ram).padStart(4),blue],['   ::   ',gold],
-   ['GPU '+bar(gpu)+' '+pct(gpu).padStart(4),gpu>80?gold:cyan],
-   ['  VRAM '+pct(data.vram).padStart(4),blue],
-   ['  '+(data.temp??'--')+'°C  '+(data.watts??'--')+' W',gold],['  ||',blue]
+   ['  '+heat(data.cpuTemp)+' '+watt(data.cpuWatts),gold],
+   ['  RAM '+pct(data.ram).padStart(4),blue],['  ::  ',gold],
+   [gpuName+' '+bar(gpu)+' '+pct(gpu).padStart(4),gpu>80?gold:cyan],
+   unified?['  SHM '+shared+' MiB',blue]:['  '+heat(data.temp)+' '+watt(data.watts),gold],
+   unified?[data.gt?' GT '+gt:' '+heat(data.temp)+' '+watt(data.watts),gold]:['  VRAM '+pct(data.vram).padStart(4),blue],['  ||',blue]
   ]:[
    ['||  ',blue],['DISPLAY  '+res,cyan],['   ::   ',gold],[profile+' '+limit+' FPS',blue],['   ::   ',gold],['WALLPAPER  '+($('mode').value==='auto'?'AUTO':eco?'ECO':'FIXED'),cyan],['  ||',blue]
   ];
@@ -484,13 +497,16 @@ function status(){
   top.save();top.scale(ratio,1);
   for(const [v,color] of metrics){txt(top,v,x,38,size,color);x+=top.measureText(v).width}
   top.restore();
-  const energy=power+' '+bar(charging?100*clamp((t-charge)/1450):bat)+' '+pct(bat);
-  row(bottom,[[demo?'[DEMO]':data?'[LIVE]':'[ WEB ]',demo?gold:cyan],[energy,bat!=null&&bat<20?red:gold],[up,white]],10,0,true);
-  const speed=data?'↓ '+fmt(data.down)+'    ↑ '+fmt(data.up):'< >';
+  const energy=data?.mainsOnly?'AC POWER':power+' '+bar(charging?100*clamp((t-charge)/1450):bat)+' '+pct(bat).padStart(4);
+  const leftFields=[[demo?'[DEMO]':data?'[LIVE]':'[ WEB ]',demo?gold:cyan],[energy,bat!=null&&bat<20?red:gold]];
+  if(data)leftFields.push(['SYS '+watt(data.sysWatts),cyan]);
+  leftFields.push([up.padEnd(12),white]);
+  row(bottom,leftFields,10,0,true);
+  const speed=data?'↓ '+fmt(data.down).padStart(12)+'   ↑ '+fmt(data.up).padStart(12):'< >';
   const traffic=[[speed,cyan]];
-  if(data?.rx!=null&&data?.tx!=null)traffic.push(['RX '+fmt(data.rx,false)+'  TX '+fmt(data.tx,false),blue]);
+  if(data?.rx!=null&&data?.tx!=null)traffic.push(['RX '+fmt(data.rx,false).padStart(10)+'  TX '+fmt(data.tx,false).padStart(10),blue]);
   else if(!data)traffic.push(['::',gold]);
-  traffic.push([net?'[status: online]':'[status: offline]',net?cyan:red]);
+  traffic.push([net?' [status: online]':'[status: offline]',net?cyan:red]);
   row(right,traffic,0,15);
   return next()
  }

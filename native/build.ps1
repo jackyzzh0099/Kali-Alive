@@ -20,6 +20,6 @@ foreach($file in 'lib\net462\Microsoft.Web.WebView2.Core.dll','runtimes\win-x64\
 }
 Copy-Item -Path WebView2-*.txt -Destination bin
 $csc="$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-& $csc /nologo /codepage:65001 /optimize+ /platform:x64 /target:winexe /r:System.Web.Extensions.dll /r:bin\Microsoft.Web.WebView2.Core.dll /out:bin\KaliAlive.exe /win32icon:Kali.ico Kali.cs Desktop.cs Startup.cs bin\Counters.g.cs
+& $csc /nologo /codepage:65001 /optimize+ /platform:x64 /target:winexe /r:System.Web.Extensions.dll /r:bin\Microsoft.Web.WebView2.Core.dll /out:bin\KaliAlive.exe /win32icon:Kali.ico Kali.cs ..\src\Adapters.cs ..\src\GpuCounters.cs ..\src\Sensors.cs /r:System.Management.dll Desktop.cs Startup.cs bin\Counters.g.cs
 if($LASTEXITCODE){throw 'Compile failed'}
 Write-Output 'Built native\bin\KaliAlive.exe'

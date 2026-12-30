@@ -12,7 +12,7 @@ foreach($f in 'KaliAlive.exe','Microsoft.Web.WebView2.Core.dll','WebView2Loader.
  Copy-Item -LiteralPath $src -Destination "$dst\$f"
  if((Get-FileHash -LiteralPath $src).Hash -ne (Get-FileHash -LiteralPath "$dst\$f").Hash){throw "Copy error $f"}
 }
-Set-Content -LiteralPath "$dst\KaliAlive.install" -Value 'Kali Alive 1.0'
+Set-Content -LiteralPath "$dst\KaliAlive.install" -Value 'Kali Alive 1.1.0'
 Copy-Item -LiteralPath "$PSScriptRoot\uninstall.ps1" -Destination $dst
 $sc=$ws.CreateShortcut($link)
 $sc.TargetPath=$exe

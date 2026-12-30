@@ -11,7 +11,7 @@ using Microsoft.Win32;
 using Microsoft.Web.WebView2.Core;
 [assembly:System.Reflection.AssemblyTitle("Kali Alive")]
 [assembly:System.Reflection.AssemblyProduct("Kali Alive")]
-[assembly:System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.1.0.0")]
 
 sealed class Kali : Form {
  static readonly bool qa=Array.IndexOf(Environment.GetCommandLineArgs(),"--test")>=0;
@@ -21,7 +21,7 @@ sealed class Kali : Form {
  static readonly string log=Path.Combine(home,"desktop.log");
  static readonly JavaScriptSerializer json=new JavaScriptSerializer();
  static readonly Dictionary<string,string> settings=new Dictionary<string,string>{
-  {"workspace","your workspace"},{"cap","120"},{"mode","auto"},{"stats","real"},{"oled","1"},{"interact","1"},{"glitch","1"},{"fps","0"},{"wait","1"},{"autoPause","1"}
+  {"adapter","auto"},{"workspace","your workspace"},{"cap","120"},{"mode","auto"},{"stats","real"},{"oled","1"},{"interact","1"},{"glitch","1"},{"fps","0"},{"wait","1"},{"autoPause","1"}
  };
  static bool test;
  static void Log(string msg){
@@ -88,6 +88,7 @@ sealed class Kali : Form {
   cursor.Interval=16;cursor.Tick+=Pointer;
   blink.Interval=525;blink.Tick+=(s,e)=>{caret=!caret;Invalidate(new Rectangle(0,Height*8/10,Width,Height/5));};
   SystemEvents.SessionSwitch+=Session;
+  SystemEvents.PowerModeChanged+=PowerChanged;
   SystemEvents.DisplaySettingsChanged+=DisplayChanged;
  }
  protected override bool ShowWithoutActivation {get{return test;}}
@@ -116,6 +117,7 @@ sealed class Kali : Form {
   if(waiting&&(m.Msg==256||m.Msg==260)&&!(m.WParam.ToInt32()==115&&m.Msg==260)){
    EnterScene();return;
   }
+  if(m.Msg==0x219&&m.WParam.ToInt64()==7)HardwareChanged();
   base.WndProc(ref m);
  }
  protected override void OnMouseDown(MouseEventArgs e){
@@ -190,7 +192,7 @@ sealed class Kali : Form {
  }
  void DisplayChanged(object s,EventArgs e){
   if(closed||!IsHandleCreated)return;
-  BeginInvoke(new Action(()=>{if(docked)Desktop.Place(Handle);else Bounds=Screen.PrimaryScreen.Bounds;
+  BeginInvoke(new Action(()=>{HardwareChanged();if(docked&&!test)Desktop.Place(Handle);else Bounds=Screen.PrimaryScreen.Bounds;
    if(controller!=null&&started){controller.Bounds=ClientRectangle;controller.NotifyParentWindowPositionChanged();}}));
  }
  void Tick(object sender,EventArgs e){
@@ -217,12 +219,47 @@ sealed class Kali : Form {
   if(!sampling&&(sleep||paused||settings["stats"]!="real"))MonitorPreview.Release();
   string t="Kali Alive · "+State;if(tray.Text!=t)tray.Text=t;
  }
+ readonly ToolStripMenuItem gpuMenu=new ToolStripMenuItem("监控显卡");
+ Adapter[] cards=new Adapter[0];
+ int generation;
+ bool discover=true;
+ void HardwareChanged(){
+  generation++;discover=true;nextSample=0;
+ }
+ void PowerChanged(object sender,PowerModeChangedEventArgs e){
+  if(closed||!IsHandleCreated||e.Mode==PowerModes.Suspend)return;
+  BeginInvoke(new Action(HardwareChanged));
+ }
+ void GpuMenu(){
+  while(gpuMenu.DropDownItems.Count>0){
+   var item=gpuMenu.DropDownItems[0];gpuMenu.DropDownItems.RemoveAt(0);item.Dispose();
+  }
+  string saved=settings["adapter"];
+  var chosen=Adapter.Choose(cards,saved);
+  var automatic=new ToolStripMenuItem("自动 · 跟随显示输出"+(chosen!=null&&chosen.Id!=saved?"  (GPU "+chosen.Index+")":"")){Checked=chosen==null||chosen.Id!=saved};
+  automatic.Click+=(s,e)=>Change("adapter","auto");
+  gpuMenu.DropDownItems.Add(automatic);
+  var sorted=new List<Adapter>(cards);sorted.Sort((a,b)=>a.Index.CompareTo(b.Index));
+  foreach(var a in sorted){
+   string id=a.Id;
+   var item=new ToolStripMenuItem("GPU "+a.Index+"  ·  "+a.Name.Replace("&","&&")){Checked=saved==id};
+   item.Click+=(s,e)=>Change("adapter",id);
+   gpuMenu.DropDownItems.Add(item);
+  }
+  if(cards.Length==0)gpuMenu.DropDownItems.Add(new ToolStripMenuItem("暂无可用显卡"){Enabled=false});
+  gpuMenu.DropDownItems.Add("重新检测",null,(s,e)=>{HardwareChanged();Change("adapter",saved);});
+ }
  async void Sample(){
   if(sampling||closed||settings["stats"]!="real")return;
   sampling=true;nextSample=time.ElapsedMilliseconds+2000;
   try{
-   string data=await Task.Run(()=>MonitorPreview.Get());
-   if(!closed)web.PostWebMessageAsJson("{\"metrics\":"+data+"}");
+   string id=settings["adapter"];
+   bool refresh=discover;discover=false;
+   int expected=generation;
+   string data=await Task.Run(()=>MonitorPreview.Get(id,refresh));
+   if(closed||expected!=generation||paused||sleep||settings["stats"]!="real")return;
+   cards=MonitorPreview.Cards;
+   web.PostWebMessageAsJson("{\"metrics\":"+data+"}");
   }catch(Exception e){Log(e.Message);}finally{sampling=false;}
  }
  void Pointer(object sender,EventArgs e){
@@ -241,7 +278,9 @@ sealed class Kali : Form {
  }
  void TogglePause(){paused=!paused;lastPoint=new Point(-1,-1);Send(new{pause=paused});UpdateState();}
  void Change(string key,string value){
+  if(key=="adapter"){generation++;settings["stats"]="real";Send(new{resetGpu=true});}
   settings[key]=value;File.WriteAllText(pref,json.Serialize(settings));Configure();
+  if(key=="adapter"&&started&&!sleep&&!paused)Sample();
  }
  void Options(string title,string key,params string[] values){
   var parent=new ToolStripMenuItem(title);menu.Items.Add(parent);
@@ -268,6 +307,8 @@ sealed class Kali : Form {
   Options("帧率上限","cap","60","60 FPS","120","120 FPS","240","240 FPS");
   Options("渲染策略","mode","auto","自适应","sync","固定上限","eco","节能");
   Options("状态栏","stats","real","负载 / 状态监视","art","原图","sim","模拟负载 · DEMO");
+  menu.Items.Add(gpuMenu);gpuMenu.DropDownItems.Add("自动");gpuMenu.DropDownOpening+=(s,e)=>GpuMenu();
+  if(Sensors.Cpu.Length>0)menu.Items.Insert(1,new ToolStripMenuItem(Sensors.Cpu){Enabled=false});
   Toggle("鼠标交互与字符替换","interact");Toggle("OLED 微移与闲置降亮","oled");
   Toggle("短暂故障效果","glitch");Toggle("显示场景更新频率","fps");
   Toggle("全屏或最大化时暂停","autoPause");
@@ -304,6 +345,7 @@ sealed class Kali : Form {
  }
  protected override void OnFormClosing(FormClosingEventArgs e){
   closed=true;heart.Stop();cursor.Stop();blink.Stop();
+  SystemEvents.PowerModeChanged-=PowerChanged;
   SystemEvents.SessionSwitch-=Session;SystemEvents.DisplaySettingsChanged-=DisplayChanged;
   tray.Visible=false;tray.Dispose();menu.Dispose();
   if(controller!=null)controller.Close();
