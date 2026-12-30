@@ -1,0 +1,7 @@
+/native/bin/
+/outputs/
+/work/
+*.log
+*.user
+*.zip
+.env*
